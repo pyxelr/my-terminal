@@ -345,7 +345,7 @@ brew install --cask font-jetbrains-mono-nerd-font
 
     `branch` diffs against the merge-base with the default branch, so a review still shows the agent's work once it has been committed. The default `uncommitted` scope only covers the working tree (press `u` to switch to it), and `last turn` only works when an agent runs inside that repo's own herdr workspace.
 
-    To open the diff of whatever Claude Code edited last, from any directory, hooks record each edit and `cdiff` (also `d` or `dif`) opens it: a git repo in herdr-reviewr, a file outside git in `delta`, and `cdiff -l` picks from recent edits. The hooks and their `settings.json` entries are in [dotfiles](dotfiles/README.md#claude-code-hook), the function is at the end of [`zshrc`](dotfiles/zshrc), and the `d` and `dif` aliases are in [`aliases`](dotfiles/aliases).
+    To open the diff of whatever Claude Code edited last, from any directory, hooks record each edit (also those made by scripts through Bash, for a git repo) and `cdiff` (also `d` or `dif`) opens it: a git repo in herdr-reviewr, a file outside git in `delta`, and `cdiff -l` picks from recent edits. The hooks and their `settings.json` entries are in [dotfiles](dotfiles/README.md#claude-code-hook), the function is at the end of [`zshrc`](dotfiles/zshrc), and the `d` and `dif` aliases are in [`aliases`](dotfiles/aliases).
 
     Once open, reviewr stays open and updates as the agent edits files (it re-reads the changed files, per its README), but it stays on the repo it was opened on, so run `cdiff` again when the agent moves to another repo. Claude Code's built-in `/diff` and lazygit behave differently: they only see the repo of the directory they were started in, and show nothing when the agent edits files elsewhere.
 

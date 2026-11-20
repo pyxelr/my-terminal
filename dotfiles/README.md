@@ -58,7 +58,11 @@ opens it from any directory, without opening herdr or Claude Code in that direct
   and rows older than 30 days are dropped, so it cannot grow without limit
 - noise (`~/.claude`, `~/.config`, `~/.cache`, `~/Library`, `/tmp`) is skipped for files outside git. Add
   more globs, one per line, to `~/.config/claude-edits-ignore`
-- only edits made through Claude's Edit and Write tools are seen, not `sed -i` or scripts run through Bash
+- edits made through Claude's Edit and Write tools are recorded as they happen. Edits made through Bash
+  (`sed -i`, scripts) carry no file path, so after each Bash call the hook compares the working tree of the git repo it
+  ran in (`git status` plus `git diff HEAD`) with what it saw last time and records the repo when that changed and is
+  not clean. That covers only the repo of the shell's current directory, and a repo that was already dirty is recorded
+  once on its first sighting. Files outside git are not tracked for Bash edits
 
 Needs `jq`, `git` and `fzf`, and `delta` for the non-git diffs (it falls back to `less`).
 Make both scripts executable, then add this to the `hooks` object in `~/.claude/settings.json`
@@ -76,7 +80,7 @@ machine-specific settings):
 ],
 "PostToolUse": [
   {
-    "matcher": "Edit|Write|MultiEdit",
+    "matcher": "Edit|Write|MultiEdit|Bash",
     "hooks": [
       { "type": "command", "command": "$HOME/.claude/hooks/last-edited-repo.sh", "timeout": 10 }
     ]
@@ -91,4 +95,5 @@ machine-specific settings):
 ]
 ```
 
+Only `PostToolUse` has `Bash` in its matcher: the Bash check runs after the call, so `PreToolUse` needs no change.
 Hooks are read when a session starts, so run `/hooks` or open a new session.

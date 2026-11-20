@@ -16,7 +16,44 @@ max_rows=200
 max_age_days=30
 keep_versions=10
 
-IFS=$'\x1f' read -r ev sid f prompt < <(jq -r '[.hook_event_name, .session_id, .tool_input.file_path, ((.prompt // "") | gsub("[\\n\\r\\t\\x1f]"; " ") | .[0:60])] | map(. // "") | join("\u001f")' 2>/dev/null)
+IFS=$'\x1f' read -r ev sid f prompt tool cwd < <(jq -r '[.hook_event_name, .session_id, .tool_input.file_path, ((.prompt // "") | gsub("[\\n\\r\\t\\x1f]"; " ") | .[0:60]), .tool_name, .cwd] | map(. // "") | join("\u001f")' 2>/dev/null)
+
+# record <git|file> <target>: bump the registry row of a repo or file (one row each)
+record() {
+  local reg=$dir/registry.tsv lock=$dir/.lock now tmp
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    mkdir "$lock" 2>/dev/null && break
+    sleep 0.1
+  done
+  trap 'rmdir "$lock" 2>/dev/null' EXIT
+  touch "$reg"
+  now=$(date +%s)
+  tmp=$(mktemp "$dir/reg.XXXXXX") || return 0
+  awk -F'\t' -v OFS='\t' -v k="$1" -v t="$2" -v now="$now" -v sid="$sid" -v cut="$((now - max_age_days * 86400))" '
+    $1 == k && $2 == t { print k, t, $3 + 1, now, sid; found = 1; next }
+    $4 >= cut { print }
+    END { if (!found) print k, t, 1, now, sid }
+  ' "$reg" | sort -t$'\t' -k4,4nr | head -n "$max_rows" >"$tmp" && mv "$tmp" "$reg"
+  rm -f "$tmp" 2>/dev/null
+}
+
+# Edits made through Bash (scripts, sed, python) carry no file_path. Instead, after a Bash call,
+# compare the working-tree state of the git repo it ran in with what we saw last time and record
+# the repo when the state changed and is not clean. A repo already dirty at its first sighting is
+# recorded once too (we cannot tell who dirtied it).
+if [ "$ev" = PostToolUse ] && [ "$tool" = Bash ] && [ -z "$f" ]; then
+  [ -n "$cwd" ] || exit 0
+  root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  root=$(cd "$root" 2>/dev/null && pwd -P) || exit 0
+  porcelain=$(git -C "$root" status --porcelain=v1 2>/dev/null)
+  sig=$({ printf '%s\n' "$porcelain"; git -C "$root" diff HEAD --no-ext-diff --no-color 2>/dev/null; } | shasum | cut -c1-16)
+  mkdir -p "$dir/bash-state" 2>/dev/null || exit 0
+  state=$dir/bash-state/$(printf %s "$root" | shasum | cut -c1-16)
+  old=$(cat "$state" 2>/dev/null)
+  printf %s "$sig" >"$state"
+  [ -n "$porcelain" ] && [ "$sig" != "$old" ] && record git "$root"
+  exit 0
+fi
 
 if [ "$ev" = UserPromptSubmit ]; then
   [ -n "$sid" ] || exit 0
@@ -90,21 +127,5 @@ fi
 
 [ "$ev" = PostToolUse ] || exit 0
 
-reg=$dir/registry.tsv
-lock=$dir/.lock
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  mkdir "$lock" 2>/dev/null && break
-  sleep 0.1
-done
-trap 'rmdir "$lock" 2>/dev/null' EXIT
-
-touch "$reg"
-now=$(date +%s)
-tmp=$(mktemp "$dir/reg.XXXXXX") || exit 0
-awk -F'\t' -v OFS='\t' -v k="$kind" -v t="$target" -v now="$now" -v sid="$sid" -v cut="$((now - max_age_days * 86400))" '
-  $1 == k && $2 == t { print k, t, $3 + 1, now, sid; found = 1; next }
-  $4 >= cut { print }
-  END { if (!found) print k, t, 1, now, sid }
-' "$reg" | sort -t$'\t' -k4,4nr | head -n "$max_rows" >"$tmp" && mv "$tmp" "$reg"
-rm -f "$tmp" 2>/dev/null
+record "$kind" "$target"
 exit 0
